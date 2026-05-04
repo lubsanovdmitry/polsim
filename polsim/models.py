@@ -50,8 +50,14 @@ class Event(BaseModel):
 class StateMutation(BaseModel):
     stress_delta: int = 0
     loyalty_delta: int = 0
-    relationship_updates: dict = {}        # Phase 2 will type this properly
+    relationship_updates: dict[str, "RelationshipUpdate"] = {}
     agenda_changes: dict = {}
+
+
+class RelationshipUpdate(BaseModel):
+    trust_delta: int = 0
+    rivalry_delta: int = 0
+    new_reason: str = ""
 
 
 class ActorResponse(BaseModel):

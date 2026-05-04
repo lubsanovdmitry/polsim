@@ -14,6 +14,8 @@ async def llm_call(model: str, system: str, user: str) -> str:
 
     payload = {
         "model": model,
+        "temperature": 1.5,
+        "top_p": 0.9,
         "messages": [
             {"role": "system", "content": system},
             {"role": "user", "content": user},

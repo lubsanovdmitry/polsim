@@ -33,8 +33,8 @@ def make_actor() -> ActorState:
 
 def make_world_state() -> WorldState:
     return WorldState(
-        gdp_growth=1.0,
-        inflation=10.5,
+        gdp_growth=-1.0,
+        inflation=100.5,
         unemployment=6.2,
         state_budget_balance=-3.5,
         real_wages_growth=-2.5,
@@ -87,6 +87,7 @@ def test_prompts_include_reasoning_and_json_instructions() -> None:
     assert "Think through this situation privately" in reasoning_prompt
     assert "Private reasoning:" in response_prompt
     assert '"public_action": string | null' in response_prompt
+    assert '"trust_delta": integer' in response_prompt
 
 
 def test_actor_engine_parses_response_and_applies_state_mutation(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -108,7 +109,7 @@ def test_actor_engine_parses_response_and_applies_state_mutation(monkeypatch: py
             '{"public_action":"We will act immediately.",'
             '"stress_delta":8,'
             '"loyalty_delta":-3,'
-            '"relationship_updates":{},'
+            '"relationship_updates":{"finance_minister":{"trust_delta":-2,"rivalry_delta":1,"new_reason":"blocked emergency package"}},'
             '"agenda_changes":{"add":["announce stabilization package"],"remove":["protect coalition discipline"],"promote":["stabilize inflation"]},'
             '"emitted_events":[]}'
         )
@@ -122,6 +123,8 @@ def test_actor_engine_parses_response_and_applies_state_mutation(monkeypatch: py
     assert result.public_action == "We will act immediately."
     assert result.state_mutations.stress_delta == 8
     assert result.state_mutations.loyalty_delta == -3
+    assert result.state_mutations.relationship_updates["finance_minister"].trust_delta == -2
+    assert result.state_mutations.relationship_updates["finance_minister"].rivalry_delta == 1
     assert len(calls) == 2
 
     saved_actor = asyncio.run(actor_repo.get(actor.actor_id))
@@ -146,3 +149,35 @@ def test_actor_engine_raises_on_bad_json(monkeypatch: pytest.MonkeyPatch) -> Non
 
     with pytest.raises(ValueError):
         asyncio.run(engine.call(actor.actor_id, event))
+
+
+def test_actor_engine_normalizes_loose_relationship_updates(monkeypatch: pytest.MonkeyPatch) -> None:
+    actor = make_actor()
+    event = make_event()
+    actor_repo = InMemoryActorRepo()
+    asyncio.run(actor_repo.save(actor))
+    engine = ActorEngine(actor_repo, InMemoryWorldStateRepo(make_world_state()))
+
+    async def fake_llm_call(model: str, system: str, user: str) -> str:
+        if "Return JSON only" in system:
+            return (
+                '{"public_action":"Statement.",'
+                '"stress_delta":1,'
+                '"loyalty_delta":0,'
+                '"relationship_updates":{"central_bank_governor":"demand_rate_hike","opposition":-3},'
+                '"agenda_changes":{"add":[],"remove":[],"promote":[]},'
+                '"emitted_events":[]}'
+            )
+        return "private"
+
+    monkeypatch.setattr("polsim.engine.actor_engine.llm_call", fake_llm_call)
+
+    result = asyncio.run(engine.call(actor.actor_id, event))
+    cb_update = result.state_mutations.relationship_updates["central_bank_governor"]
+    opposition_update = result.state_mutations.relationship_updates["opposition"]
+
+    assert cb_update.trust_delta == 0
+    assert cb_update.rivalry_delta == 0
+    assert cb_update.new_reason == "demand_rate_hike"
+    assert opposition_update.trust_delta == -3
+    assert opposition_update.rivalry_delta == 0

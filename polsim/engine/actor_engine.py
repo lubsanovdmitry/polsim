@@ -12,7 +12,7 @@ from polsim.engine.prompts import (
 )
 from polsim.llm.client import llm_call
 from polsim.llm.model_assignments import DEFAULT_MODEL, select_model
-from polsim.models import ActorResponse, ActorState, Event, StateMutation
+from polsim.models import ActorResponse, ActorState, Event, RelationshipUpdate, StateMutation
 from polsim.repos.base import ActorRepo, WorldStateRepo
 
 
@@ -55,7 +55,7 @@ class ActorEngine:
             {
                 "stress_delta": payload.get("stress_delta", 0),
                 "loyalty_delta": payload.get("loyalty_delta", 0),
-                "relationship_updates": payload.get("relationship_updates", {}),
+                "relationship_updates": self._normalize_relationship_updates(payload.get("relationship_updates", {})),
                 "agenda_changes": payload.get("agenda_changes", {}),
             }
         )
@@ -90,6 +90,43 @@ class ActorEngine:
         actor.loyalty = self._clamp(actor.loyalty + mutation.loyalty_delta, 0, 100)
         self._apply_agenda_changes(actor, mutation.agenda_changes)
 
+    def _normalize_relationship_updates(self, raw_updates: Any) -> dict[str, RelationshipUpdate]:
+        if not isinstance(raw_updates, dict):
+            return {}
+
+        normalized: dict[str, RelationshipUpdate] = {}
+        for actor_id, raw_value in raw_updates.items():
+            if not isinstance(actor_id, str):
+                continue
+
+            if isinstance(raw_value, dict):
+                trust_delta = self._to_int(raw_value.get("trust_delta", 0))
+                rivalry_delta = self._to_int(raw_value.get("rivalry_delta", 0))
+                new_reason = str(raw_value.get("new_reason", "")).strip()
+                normalized[actor_id] = RelationshipUpdate(
+                    trust_delta=trust_delta,
+                    rivalry_delta=rivalry_delta,
+                    new_reason=new_reason,
+                )
+                continue
+
+            if isinstance(raw_value, (int, float)):
+                normalized[actor_id] = RelationshipUpdate(
+                    trust_delta=int(raw_value),
+                    rivalry_delta=0,
+                    new_reason="normalized from scalar relationship update",
+                )
+                continue
+
+            if isinstance(raw_value, str):
+                normalized[actor_id] = RelationshipUpdate(
+                    trust_delta=0,
+                    rivalry_delta=0,
+                    new_reason=raw_value.strip(),
+                )
+
+        return normalized
+
     def _apply_agenda_changes(self, actor: ActorState, agenda_changes: dict[str, Any]) -> None:
         for item in agenda_changes.get("remove", []):
             if item in actor.agenda:
@@ -106,3 +143,15 @@ class ActorEngine:
 
     def _clamp(self, value: int, lower: int, upper: int) -> int:
         return max(lower, min(upper, value))
+
+    def _to_int(self, value: Any) -> int:
+        if isinstance(value, bool):
+            return int(value)
+        if isinstance(value, (int, float)):
+            return int(value)
+        if isinstance(value, str):
+            try:
+                return int(float(value))
+            except ValueError:
+                return 0
+        return 0
