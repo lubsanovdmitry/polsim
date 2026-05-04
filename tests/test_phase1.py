@@ -181,3 +181,29 @@ def test_actor_engine_normalizes_loose_relationship_updates(monkeypatch: pytest.
     assert cb_update.new_reason == "demand_rate_hike"
     assert opposition_update.trust_delta == -3
     assert opposition_update.rivalry_delta == 0
+
+
+def test_actor_engine_infers_relationship_updates_when_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    actor = make_actor()
+    event = make_event()
+    actor_repo = InMemoryActorRepo()
+    asyncio.run(actor_repo.save(actor))
+    engine = ActorEngine(actor_repo, InMemoryWorldStateRepo(make_world_state()))
+
+    async def fake_llm_call(model: str, system: str, user: str) -> str:
+        if "Return JSON only" in system:
+            return (
+                '{"public_action":"I will sack the finance minister and convene a national address.",'
+                '"stress_delta":4,'
+                '"loyalty_delta":1,'
+                '"relationship_updates":{},'
+                '"agenda_changes":{"add":[],"remove":[],"promote":[]},'
+                '"emitted_events":[]}'
+            )
+        return "private reasoning mentioning the finance minister"
+
+    monkeypatch.setattr("polsim.engine.actor_engine.llm_call", fake_llm_call)
+
+    result = asyncio.run(engine.call(actor.actor_id, event))
+    assert "finance_minister" in result.state_mutations.relationship_updates
+    assert result.state_mutations.relationship_updates["finance_minister"].new_reason

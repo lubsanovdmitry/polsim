@@ -53,6 +53,8 @@ def build_response_prompt(actor: ActorState, event: Event, context: str, reasoni
         f"- You are exactly: {actor.character_anchor.name}\n"
         "- WORLD STATE and CURRENT EVENT are the only factual sources\n"
         "- If you use an out-of-context number, mark it as an estimate\n\n"
+        "- relationship_updates must always be present; use {} only if there is truly no relationship change\n"
+        "- if your public_action or reasoning mentions a named person or institution, include a relationship update when that action changes trust, rivalry, or rationale\n\n"
         f"Allowed numeric literals from context:\n{allowed_numbers}\n\n"
         "Return a single JSON object with these keys only:\n"
         "{\n"

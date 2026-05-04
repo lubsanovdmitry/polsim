@@ -50,12 +50,16 @@ class ActorEngine:
         reasoning: str,
         raw_response: str,
     ) -> ActorResponse:
+        response_text = f"{reasoning}\n{raw_response}"
         payload = self._extract_json_object(raw_response)
         state_mutations = StateMutation.model_validate(
             {
                 "stress_delta": payload.get("stress_delta", 0),
                 "loyalty_delta": payload.get("loyalty_delta", 0),
-                "relationship_updates": self._normalize_relationship_updates(payload.get("relationship_updates", {})),
+                "relationship_updates": self._normalize_relationship_updates(
+                    payload.get("relationship_updates", {}),
+                    response_text,
+                ),
                 "agenda_changes": payload.get("agenda_changes", {}),
             }
         )
@@ -90,9 +94,9 @@ class ActorEngine:
         actor.loyalty = self._clamp(actor.loyalty + mutation.loyalty_delta, 0, 100)
         self._apply_agenda_changes(actor, mutation.agenda_changes)
 
-    def _normalize_relationship_updates(self, raw_updates: Any) -> dict[str, RelationshipUpdate]:
+    def _normalize_relationship_updates(self, raw_updates: Any, response_text: str = "") -> dict[str, RelationshipUpdate]:
         if not isinstance(raw_updates, dict):
-            return {}
+            raw_updates = {}
 
         normalized: dict[str, RelationshipUpdate] = {}
         for actor_id, raw_value in raw_updates.items():
@@ -125,7 +129,35 @@ class ActorEngine:
                     new_reason=raw_value.strip(),
                 )
 
+        if not normalized and response_text:
+            normalized.update(self._infer_relationship_updates_from_text(response_text))
+
         return normalized
+
+    def _infer_relationship_updates_from_text(self, text: str) -> dict[str, RelationshipUpdate]:
+        lowered = text.lower()
+        inferred: dict[str, RelationshipUpdate] = {}
+
+        mention_map: list[tuple[str, str, str]] = [
+            ("finance minister", "finance_minister", "mentioned in response as a direct decision target"),
+            ("central bank governor", "central_bank_governor", "mentioned in response as a policy target"),
+            ("central bank", "central_bank_governor", "mentioned in response as a policy target"),
+            ("opposition", "opposition_leaders", "mentioned in response as a political target"),
+            ("coalition", "coalition_partners", "mentioned in response as part of coalition management"),
+            ("workers", "workers", "mentioned in response as an affected constituency"),
+            ("pensioners", "pensioners", "mentioned in response as an affected constituency"),
+            ("business", "business", "mentioned in response as an affected constituency"),
+        ]
+
+        for needle, actor_id, reason in mention_map:
+            if needle in lowered and actor_id not in inferred:
+                inferred[actor_id] = RelationshipUpdate(
+                    trust_delta=0,
+                    rivalry_delta=0,
+                    new_reason=reason,
+                )
+
+        return inferred
 
     def _apply_agenda_changes(self, actor: ActorState, agenda_changes: dict[str, Any]) -> None:
         for item in agenda_changes.get("remove", []):
