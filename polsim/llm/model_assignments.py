@@ -4,8 +4,8 @@ from polsim.models import ActorState
 
 
 MODEL_BY_DETAIL_LEVEL: dict[str, str] = {
-	"high": "anthropic/claude-sonnet-4-5",
-	"medium": "anthropic/claude-haiku-3-5",
+	"high": "deepseek/deepseek-v4-flash",
+	"medium": "mistralai/mistral-medium-3.1",
 	"low": "meta-llama/llama-3-8b-instruct",
 }
 

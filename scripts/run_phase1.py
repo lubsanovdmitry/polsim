@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -11,6 +10,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import polsim.engine.actor_engine as actor_engine_module
+from polsim.config import load_settings
 from polsim.models import ActorState, CharacterAnchor, Event, WorldState
 from polsim.repos.memory.actor_repo import InMemoryActorRepo
 from polsim.repos.memory.world_state_repo import InMemoryWorldStateRepo
@@ -20,6 +20,8 @@ ActorEngine = actor_engine_module.ActorEngine
 
 
 async def main() -> None:
+    settings = load_settings()
+
     actor = ActorState(
         actor_id="prime_minister",
         detail_level="high",
@@ -76,7 +78,7 @@ async def main() -> None:
     world_state_repo = InMemoryWorldStateRepo(world_state)
     engine = ActorEngine(actor_repo, world_state_repo)
 
-    if not os.getenv("OPENROUTER_API_KEY"):
+    if not settings.openrouter_api_key:
         async def fake_llm_call(model: str, system: str, user: str) -> str:
             if "Return JSON only" in system:
                 return (
